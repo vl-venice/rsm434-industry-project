@@ -25,7 +25,10 @@ METRICS = (
     "TURNOVER",
     "EQY_SH_OUT",
 )
-HEADERS = ("TICKER", "DATES", *METRICS, "INTERLISTED")
+OPTIONAL_METRICS = ("VOLATILITY",)
+OUTPUT_METRICS = (*METRICS, *OPTIONAL_METRICS)
+VOLATILITY_INDEX = OUTPUT_METRICS.index("VOLATILITY")
+HEADERS = ("TICKER", "DATES", *OUTPUT_METRICS, "INTERLISTED")
 SOURCE_SHEETS = (
     ("interlisted_1", "yes"),
     ("noninterlisted_1", "no"),
@@ -59,7 +62,7 @@ def _ticker_blocks(
         metric_columns: dict[str, int] = {}
         for column in range(start, end):
             metric = second_row[column] if column < len(second_row) else None
-            if metric in METRICS:
+            if metric in OUTPUT_METRICS:
                 if metric in metric_columns:
                     raise ValueError(
                         f"{sheet_name}: duplicate {metric} header for "
@@ -76,7 +79,10 @@ def _ticker_blocks(
         blocks.append(
             (
                 first_row[start].strip(),
-                tuple(metric_columns[metric] for metric in METRICS),
+                tuple(
+                    metric_columns.get(metric, -1)
+                    for metric in OUTPUT_METRICS
+                ),
             )
         )
     return blocks
@@ -100,6 +106,7 @@ def merge_stock_data(input_path: Path, output_path: Path) -> int:
             )
 
         sheet_blocks: dict[str, list[tuple[str, tuple[int, ...]]]] = {}
+        volatility_values: dict[tuple[str, object], object] = {}
         for sheet_name, _ in SOURCE_SHEETS:
             sheet = source[sheet_name]
             header_rows = list(
@@ -120,11 +127,20 @@ def merge_stock_data(input_path: Path, output_path: Path) -> int:
                 if not row or row[0] is None:
                     continue
                 for ticker, metric_columns in blocks:
-                    if any(column >= len(row) for column in metric_columns):
+                    if any(
+                        column >= len(row)
+                        for column in metric_columns
+                        if column >= 0
+                    ):
                         raise ValueError(
                             f"{sheet_name}, row {row_number}: incomplete data "
                             f"for {ticker}"
                         )
+                    volatility_column = metric_columns[VOLATILITY_INDEX]
+                    if volatility_column >= 0:
+                        volatility = row[volatility_column]
+                        if volatility is not None:
+                            volatility_values[(ticker, row[0])] = volatility
 
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output = Workbook(write_only=True)
@@ -147,7 +163,12 @@ def merge_stock_data(input_path: Path, output_path: Path) -> int:
                 if date is None:
                     continue
                 for ticker, metric_columns in blocks:
-                    values = tuple(row[column] for column in metric_columns)
+                    values = list(
+                        row[column] if column >= 0 else None
+                        for column in metric_columns
+                    )
+                    if values[VOLATILITY_INDEX] is None:
+                        values[VOLATILITY_INDEX] = volatility_values.get((ticker, date))
                     merged.append((ticker, date, *values, interlisted))
                     observation_count += 1
 
