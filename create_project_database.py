@@ -1,4 +1,4 @@
-"""Add relative bid-ask spreads to merged_stock_data.xlsx."""
+"""Add relative bid-ask spreads to merged_stock_data.xlsx, preserving volatility."""
 
 from __future__ import annotations
 
@@ -49,7 +49,14 @@ def create_project_database(input_path: Path, output_path: Path) -> int:
         if headers is None:
             raise ValueError(f"{input_path.name}: 'merged_data' sheet is empty")
         header_list = list(headers)
-        required = ("TICKER", "DATES", "PX_BID", "PX_ASK", "INTERLISTED")
+        required = (
+            "TICKER",
+            "DATES",
+            "PX_BID",
+            "PX_ASK",
+            "VOLATILITY",
+            "INTERLISTED",
+        )
         missing = [name for name in required if name not in header_list]
         if missing:
             raise ValueError(
